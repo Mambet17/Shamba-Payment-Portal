@@ -24,9 +24,16 @@ from utils import get_access_token, generate_password, query_stk_status
 load_dotenv()
 
 app = Flask(__name__)
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///shamba_ledger.db'
+
+# --- DATABASE CONFIGURATION (UPDATED FOR SUPABASE) ---
+database_url = os.getenv("DATABASE_URL", "sqlite:///shamba_ledger.db")
+if database_url.startswith("postgres://"):
+    database_url = database_url.replace("postgres://", "postgresql://", 1)
+
+app.config['SQLALCHEMY_DATABASE_URI'] = database_url
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 app.config['SECRET_KEY'] = os.getenv("FLASK_SECRET_KEY")
+# -----------------------------------------------------
 
 db.init_app(app)
 
@@ -226,16 +233,13 @@ def view_ledger():
 @app.route("/export_ledger")
 @login_required
 def export_ledger():
-    # Get only THIS merchant's transactions
     transactions = Transaction.query.filter_by(merchant_id=current_user.id).order_by(
         Transaction.created_at.desc()
     ).all()
 
-    # Create an in-memory text stream
     output = io.StringIO()
     writer = csv.writer(output)
 
-    # Write the CSV Header
     writer.writerow([
         'Order Reference',
         'Phone Number',
@@ -245,7 +249,6 @@ def export_ledger():
         'Date Created'
     ])
 
-    # Write the data rows
     for t in transactions:
         writer.writerow([
             t.order_reference,
@@ -256,7 +259,6 @@ def export_ledger():
             t.created_at.strftime("%Y-%m-%d %H:%M:%S")
         ])
 
-    # Prepare the response to download the file
     output.seek(0)
     return Response(
         output,
