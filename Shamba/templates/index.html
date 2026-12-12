@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shamba | National Agricultural Payment Portal</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --kenya-green: #006600;
+            --kenya-red: #BB0000;
+            --kenya-black: #000000;
+            --official-gold: #D4AF37;
+        }
+
+        body { background-color: #f4f6f4; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+
+        /* Official Top Bar */
+        .top-bar { background-color: var(--kenya-black); color: white; padding: 8px 0; font-size: 0.85rem; letter-spacing: 1px; }
+
+        /* Main Header */
+        .main-header { background-color: white; border-bottom: 4px solid var(--kenya-green); padding: 15px 0; }
+        .coat-of-arms { height: 85px; width: auto; object-fit: contain; }
+        .header-title h1 { font-size: 1.6rem; font-weight: 800; color: var(--kenya-green); margin: 0; text-transform: uppercase; letter-spacing: 1px; }
+        .header-title p { font-size: 1rem; color: #444; margin: 0; font-weight: 500; }
+
+        /* Hero Section */
+        .hero-section { position: relative; height: 350px; overflow: hidden; background-color: #000; }
+        .hero-section img { width: 100%; height: 100%; object-fit: cover; opacity: 0.6; }
+        .hero-text { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; color: white; width: 100%; padding: 20px; }
+        .hero-text h2 { font-weight: 800; text-shadow: 2px 2px 8px rgba(0,0,0,0.9); font-size: 2.5rem; }
+
+        /* Crop Cards */
+        .section-title { color: var(--kenya-green); font-weight: 800; border-bottom: 3px solid var(--kenya-green); padding-bottom: 10px; margin-bottom: 25px; text-transform: uppercase; }
+        .crop-card { border: 1px solid #ddd; border-top: 4px solid var(--official-gold); border-radius: 0; box-shadow: 0 4px 8px rgba(0,0,0,0.05); }
+        .crop-card img { height: 160px; object-fit: cover; }
+        .crop-card .card-body { background-color: white; text-align: center; }
+        .crop-card h5 { color: var(--kenya-green); font-weight: 800; }
+
+        /* Payment Form */
+        .payment-card { border: 1px solid #ddd; border-top: 5px solid var(--kenya-green); border-radius: 0; box-shadow: 0 10px 20px rgba(0,0,0,0.1); background: white; }
+        .btn-shamba { background-color: var(--kenya-green); color: white; border-radius: 0; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; border: 2px solid var(--kenya-green); }
+        .btn-shamba:hover { background-color: white; color: var(--kenya-green); }
+        .form-control { border-radius: 0; border: 1px solid #ccc; }
+        .form-control:focus { border-color: var(--kenya-green); box-shadow: 0 0 0 0.2rem rgba(0, 102, 0, 0.25); }
+
+        /* Footer */
+        .footer { background-color: var(--kenya-green); color: white; padding: 20px 0; font-size: 0.9rem; margin-top: 50px; text-align: center; border-top: 5px solid var(--kenya-black); }
+    </style>
+</head>
+<body>
+
+    <!-- Official Top Bar -->
+    <div class="top-bar">
+        <div class="container d-flex justify-content-between">
+            <span>🇰🇪 Official Government Payment Portal</span>
+            <span>Kenya @60 | Devolution Works</span>
+        </div>
+    </div>
+
+    <!-- Main Header with Coat of Arms -->
+    <header class="main-header">
+        <div class="container d-flex align-items-center">
+            <!-- The Coat of Arms image MUST be exactly named coat_of_arms.png -->
+            <img src="{{ url_for('static', filename='images/coat_of_arms.png') }}" alt="Kenya Coat of Arms" class="coat-of-arms me-4">
+            <div class="header-title">
+                <h1>SHAMBA AGRICULTURAL PAYMENT PORTAL</h1>
+                <p>Ministry of Agriculture & Livestock Development</p>
+            </div>
+        </div>
+    </header>
+
+    <!-- Hero Banner -->
+    <section class="hero-section">
+        <img src="{{ url_for('static', filename='images/tea.jpg') }}" alt="Kenyan Tea Plantations">
+        <div class="hero-text">
+            <h2>Empowering Kenyan Farmers & Agribusinesses</h2>
+            <p class="fs-5">Secure, instant M-Pesa payments for agricultural produce.</p>
+        </div>
+    </section>
+
+    <!-- Main Content -->
+    <div class="container mt-5">
+        <div class="row">
+
+            <!-- Left Side: Cash Crop Info -->
+            <div class="col-lg-7 mb-4">
+                <h4 class="section-title">Kenya's Leading Cash Crops</h4>
+                <div class="row">
+                    <!-- Tea -->
+                    <div class="col-md-4 mb-4">
+                        <div class="card crop-card h-100">
+                            <img src="{{ url_for('static', filename='images/tea.jpg') }}" alt="Kenya Tea">
+                            <div class="card-body">
+                                <h5>Tea</h5>
+                                <p class="text-muted small">Kenya is the world's leading exporter of black tea.</p>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Coffee -->
+                    <div class="col-md-4 mb-4">
+                        <div class="card crop-card h-100">
+                            <img src="{{ url_for('static', filename='images/coffee.jpg') }}" alt="Kenya Coffee">
+                            <div class="card-body">
+                                <h5>Coffee</h5>
+                                <p class="text-muted small">Renowned globally for its premium AA-grade beans.</p>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Maize -->
+                    <div class="col-md-4 mb-4">
+                        <div class="card crop-card h-100">
+                            <img src="{{ url_for('static', filename='images/maize.jpg') }}" alt="Kenya Maize">
+                            <div class="card-body">
+                                <h5>Maize</h5>
+                                <p class="text-muted small">The staple food crop, driving national food security.</p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Side: Payment Form -->
+            <div class="col-lg-5">
+                <div class="card payment-card p-4">
+                    <h4 class="text-center mb-3" style="color: var(--kenya-green); font-weight: 800;">Merchant Payment Terminal</h4>
+                    <p class="text-center text-muted mb-4">Authorized Dealer: <strong>{{ business_name }}</strong></p>
+
+                    <form id="payForm">
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Farmer's Phone Number (M-Pesa)</label>
+                            <input type="text" class="form-control" id="phone" placeholder="254712345678" required>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label fw-bold">Amount (KES)</label>
+                            <input type="number" class="form-control" id="amount" value="1" required>
+                        </div>
+                        <div class="mb-4">
+                            <label class="form-label fw-bold">Produce / Order Reference</label>
+                            <input type="text" class="form-control" id="order_reference" placeholder="e.g., TEA-KER-001" required>
+                        </div>
+                        <button type="submit" class="btn btn-shamba w-100 py-3">Initiate Secure Payment</button>
+                    </form>
+
+                    <div id="result" class="mt-3 text-center"></div>
+
+                    <hr class="mt-4">
+                    <div class="d-flex justify-content-between">
+                        <a href="/ledger" class="text-decoration-none fw-bold" style="color: var(--kenya-green);">📊 View Ledger</a>
+                        <a href="/logout" class="text-decoration-none text-danger fw-bold">🚪 Secure Logout</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="container">
+            <p class="mb-1 fw-bold">&copy; 2026 Shamba Agricultural Payment Portal. All Rights Reserved.</p>
+            <p class="mb-0">In partnership with the Ministry of Agriculture & Safaricom PLC.</p>
+        </div>
+    </footer>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        document.getElementById('payForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            document.getElementById('result').innerHTML = '<div class="spinner-border text-success" role="status"></div><p class="mt-2 text-muted fw-bold">Connecting to Safaricom...</p>';
+
+            const res = await fetch('/pay', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    phone: document.getElementById('phone').value,
+                    amount: document.getElementById('amount').value,
+                    order_reference: document.getElementById('order_reference').value
+                })
+            });
+            const data = await res.json();
+
+            if(data.ResponseCode === "0") {
+                document.getElementById('result').innerHTML = `<div class="alert alert-success rounded-0 fw-bold">Success! Prompt sent to farmer's phone.</div>`;
+                document.getElementById('payForm').reset();
+            } else {
+                document.getElementById('result').innerHTML = `<div class="alert alert-danger rounded-0 fw-bold">Error: ${data.error || 'Failed to initiate'}</div>`;
+            }
+        });
+    </script>
+</body>
+</html>

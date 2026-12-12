@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shamba | Official Login</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root { --kenya-green: #006600; }
+        body {
+            background-color: #f4f7f6;
+            background-image: linear-gradient(rgba(0, 102, 0, 0.8), rgba(0, 102, 0, 0.8)), url('{{ url_for('static', filename='images/tea.jpg') }}');
+            background-size: cover;
+            background-position: center;
+            display: flex; align-items: center; justify-content: center; height: 100vh;
+        }
+        .login-card { width: 100%; max-width: 400px; border-radius: 0; border-top: 6px solid var(--kenya-green); }
+    </style>
+</head>
+<body>
+    <div class="card login-card p-5 shadow-lg bg-white">
+        <div class="text-center mb-4">
+            <img src="{{ url_for('static', filename='images/coat_of_arms.png') }}" alt="Coat of Arms" style="height: 80px;" class="mb-3">
+            <h4 style="color: var(--kenya-green); font-weight: bold;">SHAMBA PORTAL</h4>
+            <p class="text-muted small">Merchant Authentication</p>
+        </div>
+
+        {% with messages = get_flashed_messages() %}
+          {% if messages %}
+            <div class="alert alert-danger rounded-0 text-center">{{ messages[0] }}</div>
+          {% endif %}
+        {% endwith %}
+
+        <form method="POST">
+            <div class="mb-3">
+                <label class="form-label fw-bold">Username</label>
+                <input type="text" class="form-control rounded-0" name="username" required>
+            </div>
+            <div class="mb-4">
+                <label class="form-label fw-bold">Password</label>
+                <input type="password" class="form-control rounded-0" name="password" required>
+            </div>
+            <button type="submit" class="btn btn-success w-100 py-3 rounded-0 fw-bold" style="background-color: var(--kenya-green);">SECURE LOGIN</button>
+        </form>
+    </div>
+</body>
+</html>
