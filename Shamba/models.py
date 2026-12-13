@@ -7,12 +7,20 @@ db = SQLAlchemy()
 class Merchant(db.Model, UserMixin):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(50), unique=True, nullable=False)
-    password_hash = db.Column(db.String(128), nullable=False)
+    password_hash = db.Column(db.String(255), nullable=False)
     business_name = db.Column(db.String(100), nullable=False)
+
+class Product(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    merchant_id = db.Column(db.Integer, db.ForeignKey('merchant.id'), nullable=False)
+    name = db.Column(db.String(100), nullable=False)
+    price = db.Column(db.Float, nullable=False)
+    stock_quantity = db.Column(db.Integer, default=0)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 class Transaction(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    merchant_id = db.Column(db.Integer, db.ForeignKey('merchant.id'), nullable=True) # Links transaction to a merchant
+    merchant_id = db.Column(db.Integer, db.ForeignKey('merchant.id'), nullable=False)
     order_reference = db.Column(db.String(50), unique=True, nullable=False)
     phone_number = db.Column(db.String(15), nullable=False)
     amount = db.Column(db.Float, nullable=False)
@@ -21,14 +29,16 @@ class Transaction(db.Model):
     status = db.Column(db.String(20), default="Pending")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationship to get the items in this transaction easily
+    items = db.relationship('TransactionItem', backref='transaction', lazy=True)
 
-    def to_dict(self):
-        return {
-            "id": self.id,
-            "order_reference": self.order_reference,
-            "phone_number": self.phone_number,
-            "amount": self.amount,
-            "status": self.status,
-            "mpesa_receipt": self.mpesa_receipt,
-            "created_at": self.created_at.isoformat()
-        }
+class TransactionItem(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    transaction_id = db.Column(db.Integer, db.ForeignKey('transaction.id'), nullable=False)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+    price_at_sale = db.Column(db.Float, nullable=False)
+    
+    # Relationship to get the product name easily
+    product = db.relationship('Product', backref='transaction_items', lazy=True)
