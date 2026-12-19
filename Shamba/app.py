@@ -1,8 +1,9 @@
 import os
-import requests
-import csv
 import io
-from datetime import datetime
+import csv
+import json
+import requests
+from datetime import datetime, date
 from flask import Flask, \
     request, \
     jsonify, \
@@ -11,19 +12,25 @@ from flask import Flask, \
     url_for, \
     flash, \
     Response, \
-    session
+    session, \
+    send_file
 from flask_login import LoginManager, \
     login_user, \
     login_required, \
     logout_user, \
     current_user
 from werkzeug.security import generate_password_hash, check_password_hash
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
 from dotenv import load_dotenv
+
 from models import (
     db, Transaction, Merchant, Product, TransactionItem,
-    ReturnRecord, ReturnItem
+    ReturnRecord, ReturnItem, Customer, CreditSale, CreditPayment,
+    Expense, StockReceipt, StockReceiptItem
 )
-from utils import get_access_token, generate_password, query_stk_status
+from utils import get_access_token, generate_password, query_stk_status, base_url
+import ocr
 
 load_dotenv()
 
@@ -43,15 +50,13 @@ login_manager = LoginManager()
 login_manager.init_app(app)
 login_manager.login_view = 'login'
 
-BASE_URL = "https://sandbox.safaricom.co.ke"
-
 
 @login_manager.user_loader
 def load_user(user_id):
     return Merchant.query.get(int(user_id))
 
 
-# --- AUTH ---
+# ================= AUTH =================
 
 @app.route('/')
 @login_required
@@ -75,6 +80,17 @@ def dashboard():
     products = Product.query.filter_by(merchant_id=current_user.id).all()
     low_stock = [p for p in products if p.stock_quantity <= 5]
 
+    credit_total = 0
+    for c in Customer.query.filter_by(merchant_id=current_user.id).all():
+        sold = db.session.query(db.func.sum(CreditSale.amount)).filter_by(
+            customer_id=c.id).scalar() or 0
+        paid = db.session.query(db.func.sum(CreditPayment.amount)).filter_by(
+            customer_id=c.id).scalar() or 0
+        credit_total += (sold - paid)
+
+    expense_total = db.session.query(db.func.sum(Expense.amount)).filter_by(
+        merchant_id=current_user.id).scalar() or 0
+
     recent = transactions[:5]
 
     return render_template(
@@ -87,7 +103,9 @@ def dashboard():
         refunded_count=refunded_count,
         product_count=len(products),
         low_stock=low_stock,
-        recent=recent
+        recent=recent,
+        credit_total=credit_total,
+        expense_total=expense_total
     )
 
 
@@ -151,7 +169,7 @@ def logout():
     return redirect(url_for('login'))
 
 
-# --- SETTINGS ---
+# ================= SETTINGS =================
 
 @app.route('/settings', methods=['GET', 'POST'])
 @login_required
@@ -175,7 +193,7 @@ def settings():
     return render_template('settings.html', business_name=current_user.business_name)
 
 
-# --- INVENTORY ---
+# ================= INVENTORY =================
 
 @app.route('/inventory', methods=['GET', 'POST'])
 @login_required
@@ -186,14 +204,13 @@ def inventory():
         stock = int(request.form.get('stock'))
         discount = float(request.form.get('discount_percent', 0))
 
-        new_product = Product(
+        db.session.add(Product(
             merchant_id=current_user.id,
             name=name,
             price=price,
             stock_quantity=stock,
             discount_percent=discount
-        )
-        db.session.add(new_product)
+        ))
         db.session.commit()
         flash('Product added successfully!')
         return redirect(url_for('inventory'))
@@ -203,7 +220,7 @@ def inventory():
                            business_name=current_user.business_name)
 
 
-# --- CART / POS ---
+# ================= CART / POS =================
 
 @app.route('/cart', methods=['GET', 'POST'])
 @login_required
@@ -239,22 +256,22 @@ def cart():
 
     products = Product.query.filter_by(merchant_id=current_user.id).all()
     cart_items = session.get('cart', [])
+    customers = Customer.query.filter_by(merchant_id=current_user.id).all()
 
     original_total = 0
     discount_total = 0
-
     for item in cart_items:
         line_original = item['price'] * item['quantity']
         line_discount = line_original * (item.get('discount_percent', 0) / 100)
         original_total += line_original
         discount_total += line_discount
-
     total = original_total - discount_total
 
     return render_template(
         'cart.html',
         products=products,
         cart_items=cart_items,
+        customers=customers,
         original_total=original_total,
         discount_total=discount_total,
         total=total,
@@ -262,21 +279,18 @@ def cart():
     )
 
 
-# --- PAY ---
-
-@app.route("/pay", methods=["POST"])
+@app.route('/pay', methods=['POST'])
 @login_required
 def initiate_payment():
     data = request.json
-    phone = data.get("phone")
+    phone = data.get('phone')
 
     cart_items = session.get('cart', [])
     if not cart_items:
-        return jsonify({"error": "Cart is empty."}), 400
+        return jsonify({'error': 'Cart is empty.'}), 400
 
     original_total = 0
     discount_total = 0
-
     for item in cart_items:
         line_original = item['price'] * item['quantity']
         line_discount = line_original * (item.get('discount_percent', 0) / 100)
@@ -293,132 +307,254 @@ def initiate_payment():
         amount=total_amount,
         original_amount=original_total,
         discount_amount=discount_total,
-        discount_reason="Product discount",
-        status="Pending"
+        discount_reason='Product discount',
+        status='Pending'
     )
     db.session.add(new_tx)
     db.session.commit()
 
     for item in cart_items:
-        tx_item = TransactionItem(
+        db.session.add(TransactionItem(
             transaction_id=new_tx.id,
             product_id=item['product_id'],
             quantity=item['quantity'],
             price_at_sale=item['price']
-        )
-        db.session.add(tx_item)
+        ))
     db.session.commit()
 
     try:
-        consumer_key = current_user.consumer_key
-        consumer_secret = current_user.consumer_secret
-        shortcode = current_user.shortcode
-        passkey = current_user.passkey
-        callback_url = current_user.callback_url
+        if not all([current_user.consumer_key, current_user.consumer_secret,
+                    current_user.shortcode, current_user.passkey,
+                    current_user.callback_url]):
+            return jsonify({'error': 'Merchant Daraja credentials are incomplete.'}), 400
 
-        if not all([consumer_key, consumer_secret, shortcode, passkey, callback_url]):
-            return jsonify({"error": "Merchant Daraja credentials are incomplete."}), 400
-
-        token = get_access_token(consumer_key, consumer_secret, BASE_URL)
+        token = get_access_token(current_user.consumer_key,
+                                 current_user.consumer_secret)
         if not token:
-            return jsonify({"error": "Failed to get access token."}), 500
+            return jsonify({'error': 'Failed to get access token.'}), 500
 
-        password, timestamp = generate_password(shortcode, passkey)
-        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        password, timestamp = generate_password(
+            current_user.shortcode, current_user.passkey)
+        headers = {'Authorization': f'Bearer {token}', 'Content-Type': 'application/json'}
 
         payload = {
-            "BusinessShortCode": shortcode,
-            "Password": password,
-            "Timestamp": timestamp,
-            "TransactionType": "CustomerPayBillOnline",
-            "Amount": int(total_amount),
-            "PartyA": phone,
-            "PartyB": shortcode,
-            "PhoneNumber": phone,
-            "CallBackURL": callback_url,
-            "AccountReference": order_ref,
-            "TransactionDesc": "Shamba POS Payment"
+            'BusinessShortCode': current_user.shortcode,
+            'Password': password,
+            'Timestamp': timestamp,
+            'TransactionType': 'CustomerPayBillOnline',
+            'Amount': int(total_amount),
+            'PartyA': phone,
+            'PartyB': current_user.shortcode,
+            'PhoneNumber': phone,
+            'CallBackURL': current_user.callback_url,
+            'AccountReference': order_ref,
+            'TransactionDesc': 'Shamba POS Payment'
         }
 
         response = requests.post(
-            f"{BASE_URL}/mpesa/stkpush/v1/processrequest",
-            json=payload,
-            headers=headers
-        )
+            f'{base_url()}/mpesa/stkpush/v1/processrequest',
+            json=payload, headers=headers)
 
         if response.status_code != 200:
-            return jsonify({"error": f"Safaricom API Error: {response.text}"}), response.status_code
+            return jsonify({'error': f'Safaricom API Error: {response.text}'}), response.status_code
 
         res_data = response.json()
-
-        if res_data.get("ResponseCode") == "0":
-            new_tx.checkout_request_id = res_data.get("CheckoutRequestID")
+        if res_data.get('ResponseCode') == '0':
+            new_tx.checkout_request_id = res_data.get('CheckoutRequestID')
             db.session.commit()
             session['cart'] = []
             session.modified = True
             return jsonify(res_data)
         else:
-            return jsonify({"error": res_data.get("errorMessage", "Unknown error")}), 400
+            return jsonify({'error': res_data.get('errorMessage', 'Unknown error')}), 400
 
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        return jsonify({'error': str(e)}), 500
 
 
-# --- CHECK STATUS ---
+# ================= CUSTOMERS & CREDIT =================
 
-@app.route("/check_status/<order_ref>", methods=["POST"])
+@app.route('/customers', methods=['GET', 'POST'])
+@login_required
+def customers():
+    if request.method == 'POST':
+        db.session.add(Customer(
+            merchant_id=current_user.id,
+            name=request.form.get('name'),
+            phone=request.form.get('phone'),
+            notes=request.form.get('notes')
+        ))
+        db.session.commit()
+        flash('Customer added successfully')
+        return redirect(url_for('customers'))
+
+    customers = Customer.query.filter_by(merchant_id=current_user.id).order_by(
+        Customer.name).all()
+    balances = {}
+    for c in customers:
+        sold = db.session.query(db.func.sum(CreditSale.amount)).filter_by(
+            customer_id=c.id).scalar() or 0
+        paid = db.session.query(db.func.sum(CreditPayment.amount)).filter_by(
+            customer_id=c.id).scalar() or 0
+        balances[c.id] = sold - paid
+
+    return render_template('customers.html', customers=customers,
+                           balances=balances, business_name=current_user.business_name)
+
+
+@app.route('/customer/<int:customer_id>', methods=['GET', 'POST'])
+@login_required
+def customer_detail(customer_id):
+    c = Customer.query.filter_by(
+        id=customer_id, merchant_id=current_user.id).first_or_404()
+
+    if request.method == 'POST':
+        amount = float(request.form.get('amount', 0))
+        note = request.form.get('note', '')
+        if amount > 0:
+            db.session.add(CreditPayment(
+                customer_id=c.id,
+                merchant_id=current_user.id,
+                amount=amount,
+                note=note
+            ))
+            db.session.commit()
+            flash(f'Payment of KES {amount} recorded')
+        return redirect(url_for('customer_detail', customer_id=customer_id))
+
+    sales = CreditSale.query.filter_by(customer_id=c.id).order_by(
+        CreditSale.created_at.desc()).all()
+    payments = CreditPayment.query.filter_by(customer_id=c.id).order_by(
+        CreditPayment.created_at.desc()).all()
+
+    total_sold = sum(s.amount for s in sales)
+    total_paid = sum(p.amount for p in payments)
+
+    return render_template(
+        'customer_detail.html',
+        customer=c,
+        sales=sales,
+        payments=payments,
+        total_sold=total_sold,
+        total_paid=total_paid,
+        balance=total_sold - total_paid,
+        business_name=current_user.business_name
+    )
+
+
+@app.route('/credit_sale', methods=['POST'])
+@login_required
+def credit_sale():
+    customer_id = int(request.form.get('customer_id'))
+    cart_items = session.get('cart', [])
+    if not cart_items:
+        flash('Cart is empty')
+        return redirect(url_for('cart'))
+
+    c = Customer.query.filter_by(id=customer_id,
+                                 merchant_id=current_user.id).first()
+    if not c:
+        flash('Customer not found')
+        return redirect(url_for('cart'))
+
+    original_total = 0
+    discount_total = 0
+    for item in cart_items:
+        line_original = item['price'] * item['quantity']
+        line_discount = line_original * (item.get('discount_percent', 0) / 100)
+        original_total += line_original
+        discount_total += line_discount
+    total_amount = original_total - discount_total
+
+    order_ref = f"SHAMBA-CREDIT-{int(datetime.now().timestamp())}"
+    tx = Transaction(
+        merchant_id=current_user.id,
+        order_reference=order_ref,
+        phone_number=c.phone or '',
+        amount=total_amount,
+        original_amount=original_total,
+        discount_amount=discount_total,
+        discount_reason='Credit sale',
+        status='Credit'
+    )
+    db.session.add(tx)
+    db.session.commit()
+
+    for item in cart_items:
+        db.session.add(TransactionItem(
+            transaction_id=tx.id,
+            product_id=item['product_id'],
+            quantity=item['quantity'],
+            price_at_sale=item['price']
+        ))
+        p = Product.query.get(item['product_id'])
+        if p:
+            p.stock_quantity -= item['quantity']
+    db.session.commit()
+
+    db.session.add(CreditSale(
+        customer_id=c.id,
+        merchant_id=current_user.id,
+        transaction_id=tx.id,
+        amount=total_amount,
+        balance=total_amount
+    ))
+    db.session.commit()
+
+    session['cart'] = []
+    session.modified = True
+    flash(f'Credit sale of KES {total_amount} recorded for {c.name}')
+    return redirect(url_for('customers'))
+
+
+# ================= CHECK STATUS / CALLBACK =================
+
+@app.route('/check_status/<order_ref>', methods=['POST'])
 @login_required
 def check_status(order_ref):
     tx = Transaction.query.filter_by(
-        order_reference=order_ref,
-        merchant_id=current_user.id
-    ).first()
-
+        order_reference=order_ref, merchant_id=current_user.id).first()
     if not tx:
-        return jsonify({"error": "Transaction not found"}), 404
-
+        return jsonify({'error': 'Transaction not found'}), 404
     if not tx.checkout_request_id:
-        return jsonify({"error": "No Checkout ID found for this transaction"}), 400
+        return jsonify({'error': 'No Checkout ID found for this transaction'}), 400
 
     response = query_stk_status(
         tx.checkout_request_id,
         current_user.consumer_key,
         current_user.consumer_secret,
         current_user.shortcode,
-        current_user.passkey,
-        BASE_URL
+        current_user.passkey
     )
 
-    if response.get("ResultCode") == "0":
-        tx.status = "Success"
-        tx.mpesa_receipt = "Queried-Success"
+    if response.get('ResultCode') == '0':
+        tx.status = 'Success'
+        tx.mpesa_receipt = 'Queried-Success'
         db.session.commit()
-        return jsonify({"message": "Payment successful!", "status": "Success"})
-    elif response.get("ResultCode") in ["1032", "1037", "1"]:
-        tx.status = "Failed"
+        return jsonify({'message': 'Payment successful!', 'status': 'Success'})
+    elif response.get('ResultCode') in ['1032', '1037', '1']:
+        tx.status = 'Failed'
         db.session.commit()
-        return jsonify({"message": "Payment failed or timed out.", "status": "Failed"})
+        return jsonify({'message': 'Payment failed or timed out.', 'status': 'Failed'})
     else:
-        return jsonify({"message": "Still pending...", "status": "Pending"})
+        return jsonify({'message': 'Still pending...', 'status': 'Pending'})
 
 
-# --- CALLBACK ---
-
-@app.route("/callback", methods=["POST"])
+@app.route('/callback', methods=['POST'])
 def mpesa_callback():
     data = request.get_json()
     try:
-        stk_callback = data["Body"]["stkCallback"]
-        checkout_id = stk_callback["CheckoutRequestID"]
-        result_code = stk_callback["ResultCode"]
+        stk_callback = data['Body']['stkCallback']
+        checkout_id = stk_callback['CheckoutRequestID']
+        result_code = stk_callback['ResultCode']
 
         tx = Transaction.query.filter_by(checkout_request_id=checkout_id).first()
         if tx:
             if result_code == 0:
-                items = stk_callback["CallbackMetadata"]["Item"]
-                amount = next(i["Value"] for i in items if i["Name"] == "Amount")
-                receipt = next(i["Value"] for i in items if i["Name"] == "MpesaReceiptNumber")
-                tx.status = "Success"
+                items = stk_callback['CallbackMetadata']['Item']
+                amount = next(i['Value'] for i in items if i['Name'] == 'Amount')
+                receipt = next(i['Value'] for i in items if i['Name'] == 'MpesaReceiptNumber')
+                tx.status = 'Success'
                 tx.mpesa_receipt = receipt
                 tx.amount = amount
 
@@ -427,45 +563,41 @@ def mpesa_callback():
                     if product:
                         product.stock_quantity -= tx_item.quantity
             else:
-                tx.status = "Failed"
+                tx.status = 'Failed'
             db.session.commit()
     except Exception as e:
-        print(f"Error processing callback: {e}")
-    return jsonify({"ResultCode": 0, "ResultDesc": "Accepted"}), 200
+        print(f'Error processing callback: {e}')
+    return jsonify({'ResultCode': 0, 'ResultDesc': 'Accepted'}), 200
 
 
-# --- RETURNS ---
+# ================= RETURNS =================
 
-@app.route("/process_return/<order_ref>", methods=["GET", "POST"])
+@app.route('/process_return/<order_ref>', methods=['GET', 'POST'])
 @login_required
 def process_return(order_ref):
     tx = Transaction.query.filter_by(
-        order_reference=order_ref,
-        merchant_id=current_user.id
-    ).first()
+        order_reference=order_ref, merchant_id=current_user.id).first()
 
     if not tx:
-        flash("Transaction not found")
+        flash('Transaction not found')
+        return redirect(url_for('view_ledger'))
+    if tx.status != 'Success':
+        flash('Only successful transactions can be refunded')
         return redirect(url_for('view_ledger'))
 
-    if tx.status != "Success":
-        flash("Only successful transactions can be refunded")
-        return redirect(url_for('view_ledger'))
-
-    if request.method == "POST":
-        reason = request.form.get("reason", "")
+    if request.method == 'POST':
+        reason = request.form.get('reason', '')
         total_refund = 0
         return_items = []
 
         for item in tx.items:
-            qty = int(request.form.get(f"qty_{item.id}", 0))
+            qty = int(request.form.get(f'qty_{item.id}', 0))
             if qty > 0:
-                refund_amount = qty * item.price_at_sale
-                total_refund += refund_amount
+                total_refund += qty * item.price_at_sale
                 return_items.append((item, qty, item.price_at_sale))
 
         if total_refund == 0:
-            flash("Select at least one item to return")
+            flash('Select at least one item to return')
             return redirect(url_for('process_return', order_ref=order_ref))
 
         ret = ReturnRecord(
@@ -478,40 +610,36 @@ def process_return(order_ref):
         db.session.commit()
 
         for item, qty, price in return_items:
-            ret_item = ReturnItem(
+            db.session.add(ReturnItem(
                 return_id=ret.id,
                 product_id=item.product_id,
                 quantity=qty,
                 price_at_sale=price
-            )
-            db.session.add(ret_item)
-
+            ))
             product = Product.query.get(item.product_id)
             if product:
                 product.stock_quantity += qty
 
-        tx.status = "Refunded"
+        tx.status = 'Refunded'
         db.session.commit()
-
-        flash(f"Refund of KES {total_refund} recorded. Stock restored.")
+        flash(f'Refund of KES {total_refund} recorded. Stock restored.')
         return redirect(url_for('view_ledger'))
 
     return render_template('return.html', tx=tx,
                            business_name=current_user.business_name)
 
 
-# --- LEDGER ---
+# ================= LEDGER / REPORTS =================
 
-@app.route("/ledger", methods=["GET"])
+@app.route('/ledger')
 @login_required
 def view_ledger():
     transactions = Transaction.query.filter_by(merchant_id=current_user.id).order_by(
-        Transaction.created_at.desc()
-    ).all()
+        Transaction.created_at.desc()).all()
 
-    total_collected = sum(t.amount for t in transactions if t.status == "Success")
-    pending_count = sum(1 for t in transactions if t.status == "Pending")
-    failed_count = sum(1 for t in transactions if t.status == "Failed")
+    total_collected = sum(t.amount for t in transactions if t.status == 'Success')
+    pending_count = sum(1 for t in transactions if t.status == 'Pending')
+    failed_count = sum(1 for t in transactions if t.status == 'Failed')
 
     return render_template(
         'ledger.html',
@@ -523,15 +651,11 @@ def view_ledger():
     )
 
 
-# --- SALES REPORT ---
-
-@app.route("/sales_report")
+@app.route('/sales_report')
 @login_required
 def sales_report():
     transactions = Transaction.query.filter_by(
-        merchant_id=current_user.id,
-        status="Success"
-    ).all()
+        merchant_id=current_user.id, status='Success').all()
 
     product_sales = {}
     for tx in transactions:
@@ -546,78 +670,4 @@ def sales_report():
             product_sales[pid]['quantity'] += item.quantity
             product_sales[pid]['revenue'] += item.quantity * item.price_at_sale
 
-    products = Product.query.filter_by(merchant_id=current_user.id).all()
-    stock_map = {p.id: p.stock_quantity for p in products}
-
-    report = []
-    for pid, data in product_sales.items():
-        report.append({
-            'product_id': pid,
-            'name': data['name'],
-            'quantity_sold': data['quantity'],
-            'revenue': data['revenue'],
-            'stock_remaining': stock_map.get(pid, 0)
-        })
-
-    report.sort(key=lambda x: x['revenue'], reverse=True)
-    total_revenue = sum(row['revenue'] for row in report)
-
-    return render_template(
-        'sales_report.html',
-        report=report,
-        total_revenue=total_revenue,
-        business_name=current_user.business_name
-    )
-
-
-# --- EXPORT ---
-
-@app.route("/export_ledger")
-@login_required
-def export_ledger():
-    transactions = Transaction.query.filter_by(merchant_id=current_user.id).order_by(
-        Transaction.created_at.desc()
-    ).all()
-
-    output = io.StringIO()
-    writer = csv.writer(output)
-
-    writer.writerow([
-        'Order Reference', 'Phone Number', 'Amount (KES)',
-        'Original Amount', 'Discount', 'Status', 'M-Pesa Receipt',
-        'Items Sold', 'Date Created'
-    ])
-
-    for t in transactions:
-        items_sold = ", ".join([f"{i.quantity}x {i.product.name}" for i in t.items])
-        writer.writerow([
-            t.order_reference,
-            t.phone_number,
-            t.amount,
-            t.original_amount,
-            t.discount_amount,
-            t.status,
-            t.mpesa_receipt if t.mpesa_receipt else '-',
-            items_sold,
-            t.created_at.strftime("%Y-%m-%d %H:%M:%S")
-        ])
-
-    output.seek(0)
-    return Response(
-        output,
-        mimetype="text/csv",
-        headers={
-            "Content-Disposition": f"attachment;filename=Shamba_Ledger_{current_user.business_name}.csv"
-        }
-    )
-
-
-def initialize_database():
-    with app.app_context():
-        db.create_all()
-
-
-initialize_database()
-
-if __name__ == "__main__":
-    app.run(port=5000, debug=True)
+    products = Product.query.filter_by(merchant_id
