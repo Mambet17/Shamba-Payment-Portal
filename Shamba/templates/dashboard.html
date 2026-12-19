@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Shamba | Dashboard</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root { --kenya-green: #006600; --kenya-black: #000000; --bg-light: #f8f9fa; }
+        body { background-color: var(--bg-light); font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .top-bar { background-color: var(--kenya-black); color: white; padding: 5px 0; font-size: 0.85rem; }
+        .main-header { background-color: white; border-bottom: 4px solid var(--kenya-green); padding: 15px 0; }
+        .coat-of-arms { height: 60px; }
+        .header-title h1 { font-size: 1.3rem; font-weight: bold; color: var(--kenya-green); margin: 0; }
+        .stat-card { border-radius: 0; border: none; box-shadow: 0 4px 8px rgba(0,0,0,0.1); }
+    </style>
+</head>
+<body>
+
+    {% include '_nav.html' %}
+
+    <div class="container mt-5">
+        <h3 class="mb-4" style="color: var(--kenya-green); font-weight: bold;">Welcome, {{ business_name }}</h3>
+
+        <div class="row g-3 mb-4">
+            <div class="col-md-3">
+                <div class="card stat-card text-white bg-success">
+                    <div class="card-body">
+                        <h6 class="text-uppercase fw-bold">Total Collected</h6>
+                        <h2 class="fw-bold mb-0">KES {{ total_collected }}</h2>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card stat-card text-white bg-primary">
+                    <div class="card-body">
+                        <h6 class="text-uppercase fw-bold">Successful Sales</h6>
+                        <h2 class="fw-bold mb-0">{{ success_count }}</h2>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card stat-card text-dark bg-warning">
+                    <div class="card-body">
+                        <h6 class="text-uppercase fw-bold">Pending</h6>
+                        <h2 class="fw-bold mb-0">{{ pending_count }}</h2>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-3">
+                <div class="card stat-card text-white bg-danger">
+                    <div class="card-body">
+                        <h6 class="text-uppercase fw-bold">Failed</h6>
+                        <h2 class="fw-bold mb-0">{{ failed_count }}</h2>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-md-4">
+                <div class="card stat-card text-white bg-secondary">
+                    <div class="card-body">
+                        <h6 class="text-uppercase fw-bold">Products in Stock</h6>
+                        <h2 class="fw-bold mb-0">{{ product_count }}</h2>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card stat-card text-dark bg-info">
+                    <div class="card-body">
+                        <h6 class="text-uppercase fw-bold">Refunded Sales</h6>
+                        <h2 class="fw-bold mb-0">{{ refunded_count }}</h2>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="card stat-card text-white bg-dark">
+                    <div class="card-body">
+                        <h6 class="text-uppercase fw-bold">Low Stock Items (≤5)</h6>
+                        <h2 class="fw-bold mb-0">{{ low_stock|length }}</h2>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-4">
+            <div class="col-md-6">
+                <div class="card stat-card p-3">
+                    <h5 class="fw-bold mb-3">Recent Transactions</h5>
+                    <table class="table table-sm align-middle">
+                        <thead>
+                            <tr>
+                                <th>Ref</th>
+                                <th>Amount</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for t in recent %}
+                            <tr>
+                                <td>{{ t.order_reference }}</td>
+                                <td>KES {{ t.amount }}</td>
+                                <td>
+                                    <span class="badge bg-{{ 'success' if t.status == 'Success' else 'warning' if t.status == 'Pending' else 'danger' if t.status == 'Failed' else 'secondary' }}">
+                                        {{ t.status }}
+                                    </span>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="3" class="text-muted text-center">No transactions yet.</td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                    <a href="/ledger" class="btn btn-sm btn-outline-success rounded-0 fw-bold">View Full Ledger</a>
+                </div>
+            </div>
+
+            <div class="col-md-6">
+                <div class="card stat-card p-3">
+                    <h5 class="fw-bold mb-3">Low Stock Alerts</h5>
+                    {% if low_stock %}
+                    <ul class="list-group list-group-flush">
+                        {% for p in low_stock %}
+                        <li class="list-group-item d-flex justify-content-between align-items-center px-0">
+                            <span>{{ p.name }}</span>
+                            <span class="badge bg-danger">{{ p.stock_quantity }} left</span>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% else %}
+                    <p class="text-muted">All products are well stocked.</p>
+                    {% endif %}
+                    <a href="/inventory" class="btn btn-sm btn-outline-success rounded-0 fw-bold mt-2">Go to Inventory</a>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
