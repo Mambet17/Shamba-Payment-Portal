@@ -1,4 +1,3 @@
-<!-- Top Bar -->
 <div class="top-bar">
     <div class="container d-flex justify-content-between">
         <span>Official Government Payment Portal</span>
@@ -6,7 +5,6 @@
     </div>
 </div>
 
-<!-- Header with Drawer Button -->
 <header class="main-header">
     <div class="container d-flex align-items-center">
         <button class="btn btn-link text-dark me-3" data-bs-toggle="offcanvas" data-bs-target="#shambaDrawer">
@@ -17,13 +15,12 @@
                  alt="Kenya Coat of Arms" class="coat-of-arms me-3">
             <div class="header-title">
                 <h1>SHAMBA AGRICULTURAL PAYMENT PORTAL</h1>
-                <p class="text-muted mb-0 small">{% block subtitle %}{{ business_name }}{% endblock %}</p>
+                <p class="text-muted mb-0 small">{{ business_name }}</p>
             </div>
         </a>
     </div>
 </header>
 
-<!-- Drawer -->
 <div class="offcanvas offcanvas-start" tabindex="-1" id="shambaDrawer">
     <div class="offcanvas-header bg-dark text-white">
         <h5 class="offcanvas-title">🌱 Shamba Menu</h5>
@@ -34,8 +31,12 @@
             <li class="list-group-item"><a href="/dashboard" class="text-decoration-none fw-bold text-dark">🏠 Dashboard</a></li>
             <li class="list-group-item"><a href="/cart" class="text-decoration-none fw-bold text-dark">🛒 POS (New Sale)</a></li>
             <li class="list-group-item"><a href="/inventory" class="text-decoration-none fw-bold text-dark">📦 Inventory</a></li>
+            <li class="list-group-item"><a href="/receive_stock" class="text-decoration-none fw-bold text-dark">🚚 Receive Stock</a></li>
+            <li class="list-group-item"><a href="/customers" class="text-decoration-none fw-bold text-dark">👥 Customers</a></li>
             <li class="list-group-item"><a href="/ledger" class="text-decoration-none fw-bold text-dark">📊 Ledger</a></li>
             <li class="list-group-item"><a href="/sales_report" class="text-decoration-none fw-bold text-dark">📈 Sales Report</a></li>
+            <li class="list-group-item"><a href="/expenses" class="text-decoration-none fw-bold text-dark">💸 Expenses</a></li>
+            <li class="list-group-item"><a href="/reports" class="text-decoration-none fw-bold text-dark">📄 Reports</a></li>
             <li class="list-group-item"><a href="/export_ledger" class="text-decoration-none fw-bold text-dark">📥 Export CSV</a></li>
             <li class="list-group-item"><a href="/settings" class="text-decoration-none fw-bold text-dark">⚙️ Settings</a></li>
             <li class="list-group-item"><a href="/logout" class="text-decoration-none fw-bold text-danger">🚪 Logout</a></li>
