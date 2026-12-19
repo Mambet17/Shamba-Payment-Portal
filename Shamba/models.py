@@ -42,3 +42,22 @@ class TransactionItem(db.Model):
     quantity = db.Column(db.Integer, nullable=False)
     price_at_sale = db.Column(db.Float, nullable=False)
     product = db.relationship('Product', backref='transaction_items', lazy=True)
+
+class ReturnRecord(db.Model):
+    __tablename__ = 'return_record'
+    id = db.Column(db.Integer, primary_key=True)
+    transaction_id = db.Column(db.Integer, db.ForeignKey('transaction.id'), nullable=False)
+    merchant_id = db.Column(db.Integer, db.ForeignKey('merchant.id'), nullable=False)
+    amount_refunded = db.Column(db.Float, nullable=False)
+    reason = db.Column(db.String(200))
+    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    items = db.relationship('ReturnItem', backref='return_record', lazy=True)
+
+class ReturnItem(db.Model):
+    __tablename__ = 'return_item'
+    id = db.Column(db.Integer, primary_key=True)
+    return_id = db.Column(db.Integer, db.ForeignKey('return_record.id'), nullable=False)
+    product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False)
+    quantity = db.Column(db.Integer, nullable=False)
+    price_at_sale = db.Column(db.Float, nullable=False)
+    product = db.relationship('Product', lazy=True)
