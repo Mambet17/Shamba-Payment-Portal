@@ -670,4 +670,305 @@ def sales_report():
             product_sales[pid]['quantity'] += item.quantity
             product_sales[pid]['revenue'] += item.quantity * item.price_at_sale
 
-    products = Product.query.filter_by(merchant_id
+    products = Product.query.filter_by(merchant_id=current_user.id).all()
+    stock_map = {p.id: p.stock_quantity for p in products}
+
+    report = []
+    for pid, data in product_sales.items():
+        report.append({
+            'product_id': pid,
+            'name': data['name'],
+            'quantity_sold': data['quantity'],
+            'revenue': data['revenue'],
+            'stock_remaining': stock_map.get(pid, 0)
+        })
+    report.sort(key=lambda x: x['revenue'], reverse=True)
+
+    return render_template(
+        'sales_report.html',
+        report=report,
+        total_revenue=sum(r['revenue'] for r in report),
+        business_name=current_user.business_name
+    )
+
+
+@app.route('/expenses', methods=['GET', 'POST'])
+@login_required
+def expenses():
+    if request.method == 'POST':
+        db.session.add(Expense(
+            merchant_id=current_user.id,
+            category=request.form.get('category'),
+            description=request.form.get('description'),
+            amount=float(request.form.get('amount', 0))
+        ))
+        db.session.commit()
+        flash('Expense recorded')
+        return redirect(url_for('expenses'))
+
+    rows = Expense.query.filter_by(merchant_id=current_user.id).order_by(
+        Expense.created_at.desc()).all()
+    total = sum(e.amount for e in rows)
+    return render_template('expenses.html', expenses=rows,
+                           total=total, business_name=current_user.business_name)
+
+
+@app.route('/reports')
+@login_required
+def reports():
+    txs = Transaction.query.filter_by(merchant_id=current_user.id).all()
+    expenses = Expense.query.filter_by(merchant_id=current_user.id).all()
+
+    sales_total = sum(t.amount for t in txs if t.status == 'Success')
+    expense_total = sum(e.amount for e in expenses)
+
+    today = date.today()
+    today_sales = sum(t.amount for t in txs
+                      if t.status == 'Success' and t.created_at.date() == today)
+    today_expenses = sum(e.amount for e in expenses
+                         if e.created_at.date() == today)
+
+    return render_template(
+        'reports.html',
+        business_name=current_user.business_name,
+        sales_total=sales_total,
+        expense_total=expense_total,
+        profit=sales_total - expense_total,
+        today_sales=today_sales,
+        today_expenses=today_expenses,
+        today_profit=today_sales - today_expenses
+    )
+
+
+@app.route('/export_ledger')
+@login_required
+def export_ledger():
+    transactions = Transaction.query.filter_by(merchant_id=current_user.id).order_by(
+        Transaction.created_at.desc()).all()
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        'Order Reference', 'Phone Number', 'Amount (KES)',
+        'Original Amount', 'Discount', 'Status', 'M-Pesa Receipt',
+        'Items Sold', 'Date Created'
+    ])
+    for t in transactions:
+        items_sold = ', '.join([f'{i.quantity}x {i.product.name}' for i in t.items])
+        writer.writerow([
+            t.order_reference, t.phone_number, t.amount, t.original_amount,
+            t.discount_amount, t.status,
+            t.mpesa_receipt if t.mpesa_receipt else '-',
+            items_sold, t.created_at.strftime('%Y-%m-%d %H:%M:%S')
+        ])
+    output.seek(0)
+    return Response(
+        output, mimetype='text/csv',
+        headers={'Content-Disposition':
+                 f'attachment;filename=Shamba_Ledger_{current_user.business_name}.csv'}
+    )
+
+
+# ================= STOCK RECEIVING (XLSX + OCR REVIEW) =================
+
+STOCK_COLUMNS = ['Product Name', 'Quantity', 'Unit Cost']
+
+
+@app.route('/order_template')
+@login_required
+def order_template():
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Order'
+
+    title_font = Font(bold=True, size=14, color='006600')
+    header_font = Font(bold=True, color='FFFFFF')
+    header_fill = PatternFill('solid', fgColor='006600')
+    thin = Side(style='thin', color='999999')
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    ws['A1'] = 'SHAMBA AGRICULTURAL ORDER / DELIVERY DOCUMENT'
+    ws['A1'].font = title_font
+    ws.merge_cells('A1:C1')
+    ws['A1'].alignment = Alignment(horizontal='center')
+
+    ws['A3'] = 'Supplier:'
+    ws['B3'] = ''
+    ws['A4'] = 'Document Date (YYYY-MM-DD):'
+    ws['B4'] = ''
+    ws['A5'] = 'Reference:'
+    ws['B5'] = ''
+
+    ws['A7'] = STOCK_COLUMNS[0]
+    ws['B7'] = STOCK_COLUMNS[1]
+    ws['C7'] = STOCK_COLUMNS[2]
+    for cell in ['A7', 'B7', 'C7']:
+        ws[cell].font = header_font
+        ws[cell].fill = header_fill
+        ws[cell].border = border
+
+    for r in range(8, 28):
+        for c in 'ABC':
+            ws[f'{c}{r}'].border = border
+
+    ws.column_dimensions['A'].width = 32
+    ws.column_dimensions['B'].width = 14
+    ws.column_dimensions['C'].width = 14
+
+    ws.print_area = 'A1:C27'
+    ws.page_setup.orientation = 'portrait'
+    ws.page_setup.paperSize = ws.PAPERSIZE_A4
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return send_file(
+        buf, as_attachment=True,
+        download_name='Shamba_Order_Template.xlsx',
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+
+
+@app.route('/receive_stock', methods=['GET', 'POST'])
+@login_required
+def receive_stock():
+    if request.method == 'POST':
+        supplier = request.form.get('supplier', '')
+        document_date = request.form.get('document_date') or None
+        reference = request.form.get('reference', '')
+
+        names = request.form.getlist('product_name')
+        quantities = request.form.getlist('quantity')
+        costs = request.form.getlist('unit_cost')
+
+        receipt = StockReceipt(
+            merchant_id=current_user.id,
+            supplier=supplier,
+            document_date=datetime.strptime(document_date, '%Y-%m-%d').date() if document_date else None,
+            reference=reference,
+            source=request.form.get('source', 'excel'),
+            total_items=len([n for n in names if n.strip()])
+        )
+        db.session.add(receipt)
+        db.session.commit()
+
+        for n, q, c in zip(names, quantities, costs):
+            if not n.strip():
+                continue
+            qty = int(q or 0)
+            if qty <= 0:
+                continue
+            db.session.add(StockReceiptItem(
+                receipt_id=receipt.id,
+                product_name=n.strip(),
+                quantity=qty,
+                unit_cost=float(c) if c else None
+            ))
+
+            product = Product.query.filter_by(
+                merchant_id=current_user.id, name=n.strip()).first()
+            if product:
+                product.stock_quantity += qty
+            else:
+                db.session.add(Product(
+                    merchant_id=current_user.id,
+                    name=n.strip(),
+                    price=float(c) if c else 0,
+                    stock_quantity=qty
+                ))
+        db.session.commit()
+        flash('Stock received and updated')
+        return redirect(url_for('inventory'))
+
+    return render_template('receive_stock.html',
+                           business_name=current_user.business_name,
+                           ocr_ready=ocr.ocr_enabled())
+
+
+@app.route('/receive_stock/excel', methods=['POST'])
+@login_required
+def receive_stock_excel():
+    file = request.files.get('file')
+    if not file:
+        flash('No file selected')
+        return redirect(url_for('receive_stock'))
+
+    try:
+        wb = load_workbook(file, data_only=True)
+        ws = wb.active
+
+        supplier = ws['B3'].value or ''
+        doc_date = ws['B4'].value
+        reference = ws['B5'].value or ''
+
+        rows = []
+        for r in range(8, ws.max_row + 1):
+            name = ws[f'A{r}'].value
+            qty = ws[f'B{r}'].value
+            cost = ws[f'C{r}'].value
+            if name and qty:
+                rows.append({
+                    'name': str(name),
+                    'quantity': int(qty),
+                    'unit_cost': float(cost) if cost else 0
+                })
+
+        return render_template(
+            'receive_stock.html',
+            business_name=current_user.business_name,
+            ocr_ready=ocr.ocr_enabled(),
+            prefill={
+                'supplier': supplier,
+                'document_date': str(doc_date)[:10] if doc_date else '',
+                'reference': reference,
+                'rows': rows,
+                'source': 'excel'
+            }
+        )
+    except Exception as e:
+        flash(f'Could not read the Excel file: {e}')
+        return redirect(url_for('receive_stock'))
+
+
+@app.route('/receive_stock/ocr', methods=['POST'])
+@login_required
+def receive_stock_ocr():
+    if not ocr.ocr_enabled():
+        flash('OCR is not enabled on this deployment')
+        return redirect(url_for('receive_stock'))
+
+    file = request.files.get('photo')
+    if not file:
+        flash('No photo uploaded')
+        return redirect(url_for('receive_stock'))
+
+    result = ocr.extract_items_from_image(file.read())
+    if not result:
+        flash('Could not read the document. Try a clearer photo.')
+        return redirect(url_for('receive_stock'))
+
+    return render_template(
+        'receive_stock.html',
+        business_name=current_user.business_name,
+        ocr_ready=True,
+        prefill={
+            'supplier': result.get('supplier', ''),
+            'document_date': result.get('document_date', ''),
+            'reference': result.get('reference', ''),
+            'rows': result.get('items', []),
+            'source': 'ocr'
+        }
+    )
+
+
+# ================= BOOTSTRAP =================
+
+def initialize_database():
+    with app.app_context():
+        db.create_all()
+
+
+initialize_database()
+
+if __name__ == '__main__':
+    app.run(port=5000, debug=True)
