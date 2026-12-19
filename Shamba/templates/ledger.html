@@ -111,4 +111,26 @@
             btnElement.disabled = true;
 
             try {
-                const res =
+                const res = await fetch(`/check_status/${orderRef}`, { method: 'POST' });
+                const data = await res.json();
+
+                if (data.status === "Success") {
+                    alert(`Success! Transaction ${orderRef} was completed.`);
+                    window.location.reload();
+                } else if (data.status === "Failed") {
+                    alert(`Failed: Transaction ${orderRef} timed out or was cancelled.`);
+                    window.location.reload();
+                } else {
+                    alert(`Status: ${data.message}`);
+                    btnElement.innerText = "Check Status";
+                    btnElement.disabled = false;
+                }
+            } catch (error) {
+                alert("Error checking status. Please try again.");
+                btnElement.innerText = "Check Status";
+                btnElement.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>
