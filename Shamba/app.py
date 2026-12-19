@@ -395,6 +395,58 @@ def view_ledger():
     )
 
 
+@app.route("/sales_report")
+@login_required
+def sales_report():
+    # Get all successful transactions for this merchant
+    transactions = Transaction.query.filter_by(
+        merchant_id=current_user.id,
+        status="Success"
+    ).all()
+
+    # Aggregate sales per product
+    product_sales = {}
+    for tx in transactions:
+        for item in tx.items:
+            pid = item.product_id
+            if pid not in product_sales:
+                product_sales[pid] = {
+                    'name': item.product.name if item.product else 'Unknown',
+                    'quantity': 0,
+                    'revenue': 0
+                }
+            product_sales[pid]['quantity'] += item.quantity
+            product_sales[pid]['revenue'] += item.quantity * item.price_at_sale
+
+    # Get current stock
+    products = Product.query.filter_by(merchant_id=current_user.id).all()
+    stock_map = {p.id: p.stock_quantity for p in products}
+
+    # Build final list
+    report = []
+    for pid, data in product_sales.items():
+        report.append({
+            'product_id': pid,
+            'name': data['name'],
+            'quantity_sold': data['quantity'],
+            'revenue': data['revenue'],
+            'stock_remaining': stock_map.get(pid, 0)
+        })
+
+    # Sort by revenue descending
+    report.sort(key=lambda x: x['revenue'], reverse=True)
+
+    # Total revenue
+    total_revenue = sum(row['revenue'] for row in report)
+
+    return render_template(
+        'sales_report.html',
+        report=report,
+        total_revenue=total_revenue,
+        business_name=current_user.business_name
+    )
+
+
 @app.route("/export_ledger")
 @login_required
 def export_ledger():
