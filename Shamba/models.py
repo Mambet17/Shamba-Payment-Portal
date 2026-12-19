@@ -4,11 +4,21 @@ from flask_login import UserMixin
 
 db = SQLAlchemy()
 
+
 class Merchant(db.Model, UserMixin):
     id = db.Column(db.Integer, primary_key=True)
     username = db.Column(db.String(50), unique=True, nullable=False)
     password_hash = db.Column(db.String(255), nullable=False)
     business_name = db.Column(db.String(100), nullable=False)
+
+    # Per-merchant Daraja credentials
+    consumer_key = db.Column(db.String(255))
+    consumer_secret = db.Column(db.String(255))
+    passkey = db.Column(db.String(255))
+    shortcode = db.Column(db.String(50))
+    callback_url = db.Column(db.String(255))
+    is_active = db.Column(db.Boolean, default=True)
+
 
 class Product(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -18,6 +28,7 @@ class Product(db.Model):
     stock_quantity = db.Column(db.Integer, default=0)
     discount_percent = db.Column(db.Float, default=0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
+
 
 class Transaction(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -35,6 +46,7 @@ class Transaction(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     items = db.relationship('TransactionItem', backref='transaction', lazy=True)
 
+
 class TransactionItem(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     transaction_id = db.Column(db.Integer, db.ForeignKey('transaction.id'), nullable=False)
@@ -42,6 +54,7 @@ class TransactionItem(db.Model):
     quantity = db.Column(db.Integer, nullable=False)
     price_at_sale = db.Column(db.Float, nullable=False)
     product = db.relationship('Product', backref='transaction_items', lazy=True)
+
 
 class ReturnRecord(db.Model):
     __tablename__ = 'return_record'
@@ -52,6 +65,7 @@ class ReturnRecord(db.Model):
     reason = db.Column(db.String(200))
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     items = db.relationship('ReturnItem', backref='return_record', lazy=True)
+
 
 class ReturnItem(db.Model):
     __tablename__ = 'return_item'
