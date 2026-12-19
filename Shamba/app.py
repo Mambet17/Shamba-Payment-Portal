@@ -19,7 +19,7 @@ from flask_login import LoginManager, \
     current_user
 from werkzeug.security import generate_password_hash, check_password_hash
 from dotenv import load_dotenv
-from models import db, Transaction, Merchant, Product, TransactionItem
+from models import db, Transaction, Merchant, Product, TransactionItem, ReturnRecord, ReturnItem
 from utils import get_access_token, generate_password, query_stk_status
 
 load_dotenv()
@@ -305,6 +305,73 @@ def mpesa_callback():
     except Exception as e:
         print(f"Error processing callback: {e}")
     return jsonify({"ResultCode": 0, "ResultDesc": "Accepted"}), 200
+
+
+@app.route("/process_return/<order_ref>", methods=["GET", "POST"])
+@login_required
+def process_return(order_ref):
+    tx = Transaction.query.filter_by(
+        order_reference=order_ref,
+        merchant_id=current_user.id
+    ).first()
+
+    if not tx:
+        flash("Transaction not found")
+        return redirect(url_for('view_ledger'))
+
+    if tx.status != "Success":
+        flash("Only successful transactions can be refunded")
+        return redirect(url_for('view_ledger'))
+
+    if request.method == "POST":
+        reason = request.form.get("reason", "")
+        total_refund = 0
+        return_items = []
+
+        for item in tx.items:
+            qty = int(request.form.get(f"qty_{item.id}", 0))
+            if qty > 0:
+                refund_amount = qty * item.price_at_sale
+                total_refund += refund_amount
+                return_items.append((item, qty, item.price_at_sale))
+
+        if total_refund == 0:
+            flash("Select at least one item to return")
+            return redirect(url_for('process_return', order_ref=order_ref))
+
+        ret = ReturnRecord(
+            transaction_id=tx.id,
+            merchant_id=current_user.id,
+            amount_refunded=total_refund,
+            reason=reason
+        )
+        db.session.add(ret)
+        db.session.commit()
+
+        for item, qty, price in return_items:
+            ret_item = ReturnItem(
+                return_id=ret.id,
+                product_id=item.product_id,
+                quantity=qty,
+                price_at_sale=price
+            )
+            db.session.add(ret_item)
+
+            product = Product.query.get(item.product_id)
+            if product:
+                product.stock_quantity += qty
+
+        tx.status = "Refunded"
+        db.session.commit()
+
+        flash(f"Refund of KES {total_refund} recorded. Stock restored.")
+        return redirect(url_for('view_ledger'))
+
+    return render_template(
+        'return.html',
+        tx=tx,
+        business_name=current_user.business_name
+    )
 
 
 @app.route("/ledger", methods=["GET"])
