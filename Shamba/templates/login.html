@@ -12,9 +12,13 @@
             background-image: linear-gradient(rgba(0, 102, 0, 0.8), rgba(0, 102, 0, 0.8)), url('{{ url_for('static', filename='images/tea.jpg') }}');
             background-size: cover;
             background-position: center;
-            display: flex; align-items: center; justify-content: center; height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
         }
-        .login-card { width: 100%; max-width: 400px; border-radius: 0; border-top: 6px solid var(--kenya-green); }
+        .login-card { width: 100%; max-width: 420px; border-radius: 0; border-top: 6px solid var(--kenya-green); }
     </style>
 </head>
 <body>
@@ -42,6 +46,10 @@
             </div>
             <button type="submit" class="btn btn-success w-100 py-3 rounded-0 fw-bold" style="background-color: var(--kenya-green);">SECURE LOGIN</button>
         </form>
+
+        <p class="text-center mt-3 mb-0">
+            New here? <a href="/register" style="color: var(--kenya-green);">Create an account</a>
+        </p>
     </div>
 </body>
 </html>
