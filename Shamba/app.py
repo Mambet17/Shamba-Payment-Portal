@@ -56,7 +56,39 @@ def load_user(user_id):
 @app.route('/')
 @login_required
 def home():
-    return redirect(url_for('cart'))
+    return redirect(url_for('dashboard'))
+
+
+@app.route('/dashboard')
+@login_required
+def dashboard():
+    transactions = Transaction.query.filter_by(
+        merchant_id=current_user.id
+    ).order_by(Transaction.created_at.desc()).all()
+
+    total_collected = sum(t.amount for t in transactions if t.status == "Success")
+    pending_count = sum(1 for t in transactions if t.status == "Pending")
+    failed_count = sum(1 for t in transactions if t.status == "Failed")
+    success_count = sum(1 for t in transactions if t.status == "Success")
+    refunded_count = sum(1 for t in transactions if t.status == "Refunded")
+
+    products = Product.query.filter_by(merchant_id=current_user.id).all()
+    low_stock = [p for p in products if p.stock_quantity <= 5]
+
+    recent = transactions[:5]
+
+    return render_template(
+        'dashboard.html',
+        business_name=current_user.business_name,
+        total_collected=total_collected,
+        pending_count=pending_count,
+        failed_count=failed_count,
+        success_count=success_count,
+        refunded_count=refunded_count,
+        product_count=len(products),
+        low_stock=low_stock,
+        recent=recent
+    )
 
 
 @app.route('/login', methods=['GET', 'POST'])
@@ -71,7 +103,7 @@ def login():
                 flash('Account is inactive. Contact support.')
                 return render_template('login.html')
             login_user(merchant)
-            return redirect(url_for('cart'))
+            return redirect(url_for('dashboard'))
         else:
             flash('Invalid username or password')
     return render_template('login.html')
@@ -119,7 +151,7 @@ def logout():
     return redirect(url_for('login'))
 
 
-# --- SETTINGS (update keys) ---
+# --- SETTINGS ---
 
 @app.route('/settings', methods=['GET', 'POST'])
 @login_required
@@ -278,7 +310,6 @@ def initiate_payment():
     db.session.commit()
 
     try:
-        # Merchant-specific credentials
         consumer_key = current_user.consumer_key
         consumer_secret = current_user.consumer_secret
         shortcode = current_user.shortcode
