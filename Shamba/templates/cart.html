@@ -49,7 +49,6 @@
         </div>
 
         <div class="row">
-            <!-- Left Side: Add Items -->
             <div class="col-md-6 mb-4">
                 <div class="card card-official p-4">
                     <h5 class="fw-bold mb-3">Select Product</h5>
@@ -60,7 +59,11 @@
                                 <option value="" disabled selected>-- Choose Product --</option>
                                 {% for p in products %}
                                     {% if p.stock_quantity > 0 %}
-                                    <option value="{{ p.id }}">{{ p.name }} - KES {{ p.price }} ({{ p.stock_quantity }} left)</option>
+                                    <option value="{{ p.id }}">
+                                        {{ p.name }} - KES {{ p.price }}
+                                        {% if p.discount_percent and p.discount_percent > 0 %}({{ p.discount_percent }}% off){% endif %}
+                                        ({{ p.stock_quantity }} left)
+                                    </option>
                                     {% endif %}
                                 {% endfor %}
                             </select>
@@ -73,7 +76,6 @@
                 </div>
             </div>
 
-            <!-- Right Side: The Cart -->
             <div class="col-md-6">
                 <div class="card card-official p-4">
                     <div class="d-flex justify-content-between align-items-center mb-3">
@@ -85,13 +87,18 @@
                         </form>
                         {% endif %}
                     </div>
-                    
+
                     <ul class="list-group list-group-flush mb-3">
                         {% for item in cart_items %}
                         <li class="list-group-item d-flex justify-content-between align-items-center px-0">
                             <div>
                                 <h6 class="my-0 fw-bold">{{ item.name }}</h6>
-                                <small class="text-muted">Qty: {{ item.quantity }} x KES {{ item.price }}</small>
+                                <small class="text-muted">
+                                    Qty: {{ item.quantity }} x KES {{ item.price }}
+                                    {% if item.discount_percent and item.discount_percent > 0 %}
+                                        ({{ item.discount_percent }}% off)
+                                    {% endif %}
+                                </small>
                             </div>
                             <span class="text-success fw-bold">KES {{ item.price * item.quantity }}</span>
                         </li>
@@ -100,9 +107,19 @@
                         {% endfor %}
                     </ul>
 
-                    <div class="d-flex justify-content-between align-items-center border-top pt-3 mb-3">
-                        <h4 class="fw-bold mb-0">Total:</h4>
-                        <h4 class="fw-bold mb-0 text-success">KES {{ total }}</h4>
+                    <div class="border-top pt-3 mb-3">
+                        <div class="d-flex justify-content-between">
+                            <span>Original Total:</span>
+                            <span class="fw-bold">KES {{ original_total }}</span>
+                        </div>
+                        <div class="d-flex justify-content-between text-danger">
+                            <span>Discount:</span>
+                            <span class="fw-bold">- KES {{ discount_total }}</span>
+                        </div>
+                        <div class="d-flex justify-content-between mt-2">
+                            <h4 class="fw-bold">Final Total:</h4>
+                            <h4 class="fw-bold text-success">KES {{ total }}</h4>
+                        </div>
                     </div>
 
                     {% if cart_items %}
@@ -122,7 +139,7 @@
         async function processPayment() {
             const phone = document.getElementById('phone').value;
             if (!phone) { alert("Please enter a phone number."); return; }
-            
+
             const btn = document.getElementById('payBtn');
             btn.disabled = true;
             btn.innerText = "Connecting to Safaricom...";
@@ -135,7 +152,7 @@
                     body: JSON.stringify({ phone: phone })
                 });
                 const data = await res.json();
-                
+
                 if (data.ResponseCode === "0") {
                     document.getElementById('result').innerHTML = `<div class="alert alert-success rounded-0 fw-bold">Success! STK Push sent to customer.</div>`;
                     setTimeout(() => window.location.reload(), 2000);
