@@ -16,6 +16,7 @@ class Product(db.Model):
     name = db.Column(db.String(100), nullable=False)
     price = db.Column(db.Float, nullable=False)
     stock_quantity = db.Column(db.Integer, default=0)
+    discount_percent = db.Column(db.Float, default=0)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 class Transaction(db.Model):
@@ -24,13 +25,14 @@ class Transaction(db.Model):
     order_reference = db.Column(db.String(50), unique=True, nullable=False)
     phone_number = db.Column(db.String(15), nullable=False)
     amount = db.Column(db.Float, nullable=False)
+    original_amount = db.Column(db.Float)
+    discount_amount = db.Column(db.Float, default=0)
+    discount_reason = db.Column(db.String(100))
     checkout_request_id = db.Column(db.String(100), unique=True, nullable=True)
     mpesa_receipt = db.Column(db.String(50), nullable=True)
     status = db.Column(db.String(20), default="Pending")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    # Relationship to get the items in this transaction easily
     items = db.relationship('TransactionItem', backref='transaction', lazy=True)
 
 class TransactionItem(db.Model):
@@ -39,6 +41,4 @@ class TransactionItem(db.Model):
     product_id = db.Column(db.Integer, db.ForeignKey('product.id'), nullable=False)
     quantity = db.Column(db.Integer, nullable=False)
     price_at_sale = db.Column(db.Float, nullable=False)
-    
-    # Relationship to get the product name easily
     product = db.relationship('Product', backref='transaction_items', lazy=True)
