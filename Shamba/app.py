@@ -19,7 +19,10 @@ from flask_login import LoginManager, \
     current_user
 from werkzeug.security import generate_password_hash, check_password_hash
 from dotenv import load_dotenv
-from models import db, Transaction, Merchant, Product, TransactionItem, ReturnRecord, ReturnItem
+from models import (
+    db, Transaction, Merchant, Product, TransactionItem,
+    ReturnRecord, ReturnItem
+)
 from utils import get_access_token, generate_password, query_stk_status
 
 load_dotenv()
@@ -40,8 +43,6 @@ login_manager = LoginManager()
 login_manager.init_app(app)
 login_manager.login_view = 'login'
 
-SHORTCODE = os.getenv("SHORTCODE")
-CALLBACK_URL = os.getenv("CALLBACK_URL")
 BASE_URL = "https://sandbox.safaricom.co.ke"
 
 
@@ -49,6 +50,8 @@ BASE_URL = "https://sandbox.safaricom.co.ke"
 def load_user(user_id):
     return Merchant.query.get(int(user_id))
 
+
+# --- AUTH ---
 
 @app.route('/')
 @login_required
@@ -64,11 +67,48 @@ def login():
         merchant = Merchant.query.filter_by(username=username).first()
 
         if merchant and check_password_hash(merchant.password_hash, password):
+            if not merchant.is_active:
+                flash('Account is inactive. Contact support.')
+                return render_template('login.html')
             login_user(merchant)
             return redirect(url_for('cart'))
         else:
             flash('Invalid username or password')
     return render_template('login.html')
+
+
+@app.route('/register', methods=['GET', 'POST'])
+def register():
+    if request.method == 'POST':
+        business_name = request.form.get('business_name')
+        username = request.form.get('username')
+        password = request.form.get('password')
+        shortcode = request.form.get('shortcode')
+        consumer_key = request.form.get('consumer_key')
+        consumer_secret = request.form.get('consumer_secret')
+        passkey = request.form.get('passkey')
+        callback_url = request.form.get('callback_url')
+
+        if Merchant.query.filter_by(username=username).first():
+            flash('Username already exists')
+            return render_template('register.html')
+
+        merchant = Merchant(
+            username=username,
+            password_hash=generate_password_hash(password),
+            business_name=business_name,
+            consumer_key=consumer_key,
+            consumer_secret=consumer_secret,
+            passkey=passkey,
+            shortcode=shortcode,
+            callback_url=callback_url or f"{request.host_url.rstrip('/')}/callback"
+        )
+        db.session.add(merchant)
+        db.session.commit()
+        flash('Account created! Please log in.')
+        return redirect(url_for('login'))
+
+    return render_template('register.html')
 
 
 @app.route('/logout')
@@ -78,6 +118,32 @@ def logout():
     session.clear()
     return redirect(url_for('login'))
 
+
+# --- SETTINGS (update keys) ---
+
+@app.route('/settings', methods=['GET', 'POST'])
+@login_required
+def settings():
+    if request.method == 'POST':
+        current_user.business_name = request.form.get('business_name', current_user.business_name)
+        current_user.shortcode = request.form.get('shortcode')
+        current_user.consumer_key = request.form.get('consumer_key')
+        current_user.consumer_secret = request.form.get('consumer_secret')
+        current_user.passkey = request.form.get('passkey')
+        current_user.callback_url = request.form.get('callback_url')
+
+        new_password = request.form.get('password')
+        if new_password:
+            current_user.password_hash = generate_password_hash(new_password)
+
+        db.session.commit()
+        flash('Settings updated successfully')
+        return redirect(url_for('settings'))
+
+    return render_template('settings.html', business_name=current_user.business_name)
+
+
+# --- INVENTORY ---
 
 @app.route('/inventory', methods=['GET', 'POST'])
 @login_required
@@ -101,8 +167,11 @@ def inventory():
         return redirect(url_for('inventory'))
 
     products = Product.query.filter_by(merchant_id=current_user.id).all()
-    return render_template('inventory.html', products=products, business_name=current_user.business_name)
+    return render_template('inventory.html', products=products,
+                           business_name=current_user.business_name)
 
+
+# --- CART / POS ---
 
 @app.route('/cart', methods=['GET', 'POST'])
 @login_required
@@ -161,6 +230,8 @@ def cart():
     )
 
 
+# --- PAY ---
+
 @app.route("/pay", methods=["POST"])
 @login_required
 def initiate_payment():
@@ -207,28 +278,42 @@ def initiate_payment():
     db.session.commit()
 
     try:
-        token = get_access_token()
+        # Merchant-specific credentials
+        consumer_key = current_user.consumer_key
+        consumer_secret = current_user.consumer_secret
+        shortcode = current_user.shortcode
+        passkey = current_user.passkey
+        callback_url = current_user.callback_url
+
+        if not all([consumer_key, consumer_secret, shortcode, passkey, callback_url]):
+            return jsonify({"error": "Merchant Daraja credentials are incomplete."}), 400
+
+        token = get_access_token(consumer_key, consumer_secret, BASE_URL)
         if not token:
             return jsonify({"error": "Failed to get access token."}), 500
 
-        password, timestamp = generate_password()
+        password, timestamp = generate_password(shortcode, passkey)
         headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
 
         payload = {
-            "BusinessShortCode": SHORTCODE,
+            "BusinessShortCode": shortcode,
             "Password": password,
             "Timestamp": timestamp,
             "TransactionType": "CustomerPayBillOnline",
             "Amount": int(total_amount),
             "PartyA": phone,
-            "PartyB": SHORTCODE,
+            "PartyB": shortcode,
             "PhoneNumber": phone,
-            "CallBackURL": CALLBACK_URL,
+            "CallBackURL": callback_url,
             "AccountReference": order_ref,
             "TransactionDesc": "Shamba POS Payment"
         }
 
-        response = requests.post(f"{BASE_URL}/mpesa/stkpush/v1/processrequest", json=payload, headers=headers)
+        response = requests.post(
+            f"{BASE_URL}/mpesa/stkpush/v1/processrequest",
+            json=payload,
+            headers=headers
+        )
 
         if response.status_code != 200:
             return jsonify({"error": f"Safaricom API Error: {response.text}"}), response.status_code
@@ -248,6 +333,8 @@ def initiate_payment():
         return jsonify({"error": str(e)}), 500
 
 
+# --- CHECK STATUS ---
+
 @app.route("/check_status/<order_ref>", methods=["POST"])
 @login_required
 def check_status(order_ref):
@@ -262,7 +349,14 @@ def check_status(order_ref):
     if not tx.checkout_request_id:
         return jsonify({"error": "No Checkout ID found for this transaction"}), 400
 
-    response = query_stk_status(tx.checkout_request_id)
+    response = query_stk_status(
+        tx.checkout_request_id,
+        current_user.consumer_key,
+        current_user.consumer_secret,
+        current_user.shortcode,
+        current_user.passkey,
+        BASE_URL
+    )
 
     if response.get("ResultCode") == "0":
         tx.status = "Success"
@@ -276,6 +370,8 @@ def check_status(order_ref):
     else:
         return jsonify({"message": "Still pending...", "status": "Pending"})
 
+
+# --- CALLBACK ---
 
 @app.route("/callback", methods=["POST"])
 def mpesa_callback():
@@ -306,6 +402,8 @@ def mpesa_callback():
         print(f"Error processing callback: {e}")
     return jsonify({"ResultCode": 0, "ResultDesc": "Accepted"}), 200
 
+
+# --- RETURNS ---
 
 @app.route("/process_return/<order_ref>", methods=["GET", "POST"])
 @login_required
@@ -367,12 +465,11 @@ def process_return(order_ref):
         flash(f"Refund of KES {total_refund} recorded. Stock restored.")
         return redirect(url_for('view_ledger'))
 
-    return render_template(
-        'return.html',
-        tx=tx,
-        business_name=current_user.business_name
-    )
+    return render_template('return.html', tx=tx,
+                           business_name=current_user.business_name)
 
+
+# --- LEDGER ---
 
 @app.route("/ledger", methods=["GET"])
 @login_required
@@ -395,16 +492,16 @@ def view_ledger():
     )
 
 
+# --- SALES REPORT ---
+
 @app.route("/sales_report")
 @login_required
 def sales_report():
-    # Get all successful transactions for this merchant
     transactions = Transaction.query.filter_by(
         merchant_id=current_user.id,
         status="Success"
     ).all()
 
-    # Aggregate sales per product
     product_sales = {}
     for tx in transactions:
         for item in tx.items:
@@ -418,11 +515,9 @@ def sales_report():
             product_sales[pid]['quantity'] += item.quantity
             product_sales[pid]['revenue'] += item.quantity * item.price_at_sale
 
-    # Get current stock
     products = Product.query.filter_by(merchant_id=current_user.id).all()
     stock_map = {p.id: p.stock_quantity for p in products}
 
-    # Build final list
     report = []
     for pid, data in product_sales.items():
         report.append({
@@ -433,10 +528,7 @@ def sales_report():
             'stock_remaining': stock_map.get(pid, 0)
         })
 
-    # Sort by revenue descending
     report.sort(key=lambda x: x['revenue'], reverse=True)
-
-    # Total revenue
     total_revenue = sum(row['revenue'] for row in report)
 
     return render_template(
@@ -446,6 +538,8 @@ def sales_report():
         business_name=current_user.business_name
     )
 
+
+# --- EXPORT ---
 
 @app.route("/export_ledger")
 @login_required
@@ -485,21 +579,6 @@ def export_ledger():
             "Content-Disposition": f"attachment;filename=Shamba_Ledger_{current_user.business_name}.csv"
         }
     )
-
-
-@app.route("/setup-merchant")
-def setup_merchant():
-    if Merchant.query.first():
-        return "Merchant already exists!"
-    hashed_pw = generate_password_hash("shamba123")
-    new_merchant = Merchant(
-        username="admin",
-        password_hash=hashed_pw,
-        business_name="Shamba Agrovet"
-    )
-    db.session.add(new_merchant)
-    db.session.commit()
-    return "Merchant created! Username: admin, Password: shamba123"
 
 
 def initialize_database():
