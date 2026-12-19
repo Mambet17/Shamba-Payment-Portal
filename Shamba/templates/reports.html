@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Shamba | Reports</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root { --kenya-green: #006600; --kenya-black: #000000; --bg-light: #f8f9fa; }
+        body { background-color: var(--bg-light); font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        .top-bar { background-color: var(--kenya-black); color: white; padding: 5px 0; font-size: 0.85rem; }
+        .main-header { background-color: white; border-bottom: 4px solid var(--kenya-green); padding: 15px 0; }
+        .coat-of-arms { height: 60px; }
+        .header-title h1 { font-size: 1.3rem; font-weight: bold; color: var(--kenya-green); margin: 0; }
+    </style>
+</head>
+<body>
+    {% include '_nav.html' %}
+
+    <div class="container mt-5">
+        <h3 class="mb-4" style="color: var(--kenya-green); font-weight: bold;">Business Reports</h3>
+
+        <div class="row g-3 mb-4">
+            <div class="col-md-4"><div class="card bg-success text-white rounded-0"><div class="card-body"><h6>TOTAL SALES</h6><h3>KES {{ sales_total }}</h3></div></div></div>
+            <div class="col-md-4"><div class="card bg-danger text-white rounded-0"><div class="card-body"><h6>TOTAL EXPENSES</h6><h3>KES {{ expense_total }}</h3></div></div></div>
+            <div class="col-md-4"><div class="card bg-primary text-white rounded-0"><div class="card-body"><h6>PROFIT</h6><h3>KES {{ profit }}</h3></div></div></div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-md-4"><div class="card bg-secondary text-white rounded-0"><div class="card-body"><h6>TODAY SALES</h6><h3>KES {{ today_sales }}</h3></div></div></div>
+            <div class="col-md-4"><div class="card bg-dark text-white rounded-0"><div class="card-body"><h6>TODAY EXPENSES</h6><h3>KES {{ today_expenses }}</h3></div></div></div>
+            <div class="col-md-4"><div class="card bg-info text-dark rounded-0"><div class="card-body"><h6>TODAY PROFIT</h6><h3>KES {{ today_profit }}</h3></div></div></div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
